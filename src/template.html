@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- No network access at all: files opened here cannot leave the computer. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src blob: data:; font-src blob: data:; connect-src blob: data:; frame-src blob:; object-src blob:">
+<title>PDF Combiner</title>
+<style>
+:root{
+  --panel:#f7f8f5; --field:#fff; --ink:#1c2521; --muted:#5b6761; --line:#d3d9d2;
+  --mat:#23554a; --mat-line:#2d6457; --mat-ink:#e6f0eb; --act:#1d5a4c; --act-ink:#fff; --mark:#ffcf3f; --bad:#a83225;
+  --display:Bahnschrift,"DIN Alternate","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{
+  --panel:#1b211e; --field:#111613; --ink:#e7ece8; --muted:#9daaa3; --line:#38433d;
+  --mat:#12332c; --mat-line:#194239; --act:#8fd0bb; --act-ink:#0d211b; --bad:#ff9d8f; color-scheme:dark}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{font:14px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--panel);
+  display:grid;grid-template:auto 1fr/264px minmax(0,1fr) 296px;overflow:hidden}
+h1,h2,summary{font-family:var(--display);font-weight:600}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:var(--field);border:1px solid var(--line);border-radius:5px;padding:5px 11px;cursor:pointer;white-space:nowrap}
+button:hover:not(:disabled){border-color:var(--act)}
+button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--act);border-color:var(--act);color:var(--act-ink);font-weight:600}
+button.link{background:none;border:0;padding:2px 0;color:var(--act);text-decoration:underline;text-underline-offset:2px}
+:focus-visible{outline:2px solid var(--act);outline-offset:2px}
+input:not([type=checkbox]):not([type=range]),select,textarea{width:100%;background:var(--field);border:1px solid var(--line);border-radius:5px;padding:5px 8px;min-width:0}
+textarea{resize:vertical}
+label{display:block}
+label>span{display:block;color:var(--muted);font-size:12.5px;margin-bottom:2px}
+label.check{display:flex;gap:8px;align-items:center}label.check>span{margin:0;color:inherit;font-size:inherit}
+input[type=checkbox]{accent-color:var(--act);width:16px;height:16px;margin:0;flex:none}
+.hint{color:var(--muted);font-size:12.5px;margin:0}
+.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
+
+header{grid-column:1/-1;display:flex;gap:8px;align-items:center;padding:9px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:18px;margin:0 14px 0 0}
+header .gap{flex:1}
+aside{overflow:auto;padding:14px;min-height:0}
+#left{border-right:1px solid var(--line)}
+#right{border-left:1px solid var(--line);padding-top:4px}
+aside h2{font-size:15px;margin:0 0 8px}
+
+.src{border-top:1px solid var(--line);padding:11px 0;display:grid;gap:7px}
+.src-head{display:flex;gap:7px;align-items:center}
+.swatch{width:10px;height:18px;border-radius:2px;flex:none}
+.src-head b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.src-head button{padding:1px 8px}
+
+details{border-bottom:1px solid var(--line);padding:10px 0}
+summary{cursor:pointer;font-size:15px}
+details>div{display:grid;gap:10px;padding-top:10px}
+
+main{display:grid;grid-template-rows:auto 1fr auto;min-height:0;min-width:0}
+#bar{display:flex;gap:6px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+#bar .count{min-width:96px;font-variant-numeric:tabular-nums}
+#bar input{width:58px!important}
+#bar form{display:flex;gap:6px;align-items:center;margin:0}
+#mat{overflow:auto;position:relative;min-height:0;background-color:var(--mat);color:var(--mat-ink);
+  background-image:linear-gradient(var(--mat-line) 1px,transparent 1px),linear-gradient(90deg,var(--mat-line) 1px,transparent 1px);background-size:32px 32px;background-attachment:local}
+#grid{--z:170px;display:grid;grid-template-columns:repeat(auto-fill,minmax(calc(var(--z) + 24px),1fr));gap:10px;padding:18px;align-content:start;min-height:100%}
+.tile{position:relative;display:grid;justify-items:center;gap:7px;padding:12px 8px 8px;border-radius:7px;cursor:grab;user-select:none;align-content:end}
+.tile:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.tile .box{width:var(--z);height:calc(var(--z)*1.22);display:grid;place-items:end center}
+.tile canvas{display:block;background:#fff;box-shadow:0 2px 7px #0007}
+.tile[aria-selected=true] canvas{outline:4px solid var(--mark);outline-offset:2px}
+.tile .num{font-family:var(--display);font-size:16px;line-height:1.1;font-variant-numeric:tabular-nums}
+.tile[aria-selected=true] .num{background:var(--mark);color:#1c2521;border-radius:3px;padding:0 7px}
+.tile .cap{font-size:12px;max-width:calc(var(--z) + 8px);display:flex;gap:5px;align-items:center}
+.tile .cap span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tile .cap i{width:8px;height:12px;border-radius:2px;flex:none;box-shadow:0 0 0 1px #fff6}
+.tile.drag{opacity:.35}
+.tile.before::before,.tile.after::before{content:"";position:absolute;top:8px;bottom:8px;width:4px;border-radius:2px;background:var(--mark);left:-7px}
+.tile.after::before{left:auto;right:-7px}
+#empty{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:12px;text-align:center;padding:24px}
+#empty h2{font-size:26px;margin:0}#empty p{margin:0;max-width:44ch}
+#mat.over{box-shadow:inset 0 0 0 4px var(--mark)}
+#foot{display:flex;gap:14px;align-items:center;padding:6px 12px;border-top:1px solid var(--line);min-height:36px}
+#status{flex:1;min-width:0}#status.bad{color:var(--bad);font-weight:600}
+#foot label{display:flex;gap:8px;align-items:center}#foot label span{margin:0}
+
+dialog{border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--ink);padding:18px;width:min(460px,94vw);max-height:94vh}
+dialog::backdrop{background:#0009}
+dialog h2{margin:0 0 12px;font-size:19px}
+dialog form{display:grid;gap:12px;margin:0}
+.actions{display:flex;gap:8px;justify-content:flex-end}
+.actions .left{margin-right:auto}
+#dCrop{width:fit-content}#dCrop form{grid-template-columns:minmax(0,1fr)}#dCrop .row,#dCrop .hint{width:min(520px,86vw);justify-self:center}
+#cropWrap{position:relative;justify-self:center;touch-action:none;cursor:crosshair;overflow:hidden;background:#fff}
+#cropWrap canvas{display:block}
+#cropBox{position:absolute;box-shadow:0 0 0 9999px #0008;outline:2px solid var(--mark);cursor:move}
+#cropBox i{position:absolute;width:14px;height:14px;background:var(--mark);border:1px solid #0008;margin:-7px}
+#dPreview{width:94vw;height:94vh;max-width:none}
+#dPreview[open]{display:grid;grid-template-rows:auto 1fr;gap:10px}
+#dPreview h2{margin:0;flex:1}#dPreview iframe{width:100%;height:100%;border:1px solid var(--line);background:#fff}
+#busy{position:fixed;inset:0;background:#0008;display:grid;place-items:center;z-index:9}
+#busy p{background:var(--panel);padding:16px 26px;border-radius:9px;margin:0;font-variant-numeric:tabular-nums}
+@media (max-width:980px){
+  body{grid-template:auto minmax(420px,75vh) auto auto/minmax(0,1fr);overflow:auto;height:auto}
+  main{grid-row:2}aside{border:0!important;border-top:1px solid var(--line)!important}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>PDF Combiner</h1>
+  <button id="add">Add files</button>
+  <button id="addText">Add title page</button>
+  <button id="addBlank">Add blank page</button>
+  <button id="undo" title="Ctrl+Z">Undo</button>
+  <button id="redo" title="Ctrl+Y">Redo</button>
+  <span class="gap"></span>
+  <button id="openProj" title="Reopen a project you saved earlier">Open project</button>
+  <button id="saveProj" title="Save the files and all your changes, to carry on later">Save project</button>
+  <button id="preview">Preview</button>
+  <button id="save" class="primary">Save PDF</button>
+  <input id="file" type="file" multiple hidden accept="application/pdf,.pdf,image/*">
+  <input id="projFile" type="file" hidden accept=".pdfcombine">
+</header>
+
+<aside id="left" aria-label="Files">
+  <h2>Files</h2>
+  <p class="hint" id="noSrc">Files you add are listed here. You can choose which pages to use from each one.</p>
+  <div id="sources"></div>
+</aside>
+
+<main>
+  <div id="bar" role="toolbar" aria-label="Selected pages">
+    <span class="count" id="selCount"></span>
+    <button data-do="rotL">Rotate left</button>
+    <button data-do="rotR">Rotate right</button>
+    <button data-do="crop">Crop</button>
+    <button data-do="title">Titles</button>
+    <button data-do="dup">Duplicate</button>
+    <button data-do="del">Remove</button>
+    <form id="moveForm"><label for="moveTo">Move to page</label><input id="moveTo" type="number" min="1" required><button id="moveBtn">Move</button></form>
+    <button class="link" id="selAll">Select all</button>
+    <button class="link" id="selNone">Clear selection</button>
+  </div>
+  <div id="mat">
+    <div id="grid" role="listbox" aria-multiselectable="true" aria-label="Pages in the combined PDF"></div>
+    <div id="empty"><h2>Drop PDFs or images here</h2><p>Each page appears on this mat. Click pages to select as many as you like, drag them into the order you want, then save them as one PDF.</p><button class="primary" id="add2">Choose files</button></div>
+  </div>
+  <div id="foot"><span id="status" role="status"></span><label><span>Page size on screen</span><input id="zoom" type="range" min="100" max="380" value="170"></label></div>
+</main>
+
+<aside id="right" aria-label="Settings for the combined PDF">
+  <details open><summary>Name and title</summary><div>
+    <label><span>File name</span><input id="s-name" data-s></label>
+    <label><span>Document title</span><input id="s-title" data-s placeholder="Shown in the PDF viewer's title bar"></label>
+    <label><span>Author</span><input id="s-author" data-s></label>
+  </div></details>
+  <details open><summary>Page layout</summary><div>
+    <label><span>Paper size</span><select id="s-paper" data-s>
+      <option value="orig">Keep each page's own size</option><option value="a4">A4</option><option value="letter">US Letter</option><option value="legal">US Legal</option><option value="a3">A3</option><option value="a5">A5</option></select></label>
+    <label><span>Pages per sheet</span><select id="s-nup" data-s><option>1</option><option>2</option><option>4</option><option>6</option><option>9</option></select></label>
+    <div id="fitOpts" class="row">
+      <label><span>Direction</span><select id="s-orient" data-s><option value="auto">Automatic</option><option value="p">Portrait</option><option value="l">Landscape</option></select></label>
+      <label><span>Margin (mm)</span><input id="s-margin" data-s type="number" min="0" max="60"></label>
+    </div>
+    <p class="hint" id="fitHint">Pages are scaled to fit the paper. Clickable links inside the originals are not kept.</p>
+  </div></details>
+  <details open><summary>Page numbers</summary><div>
+    <label class="check"><input id="s-num" data-s type="checkbox"><span>Add page numbers</span></label>
+    <div class="row">
+      <label><span>Style</span><select id="s-numFmt" data-s><option value="n">1</option><option value="p">Page 1</option><option value="nt">1 / 10</option><option value="pt">Page 1 of 10</option></select></label>
+      <label><span>Position</span><select id="s-numPos" data-s><option value="bl">Bottom left</option><option value="bc">Bottom centre</option><option value="br">Bottom right</option><option value="tl">Top left</option><option value="tc">Top centre</option><option value="tr">Top right</option></select></label>
+    </div>
+    <div class="row">
+      <label><span>Start counting at</span><input id="s-numStart" data-s type="number" min="0"></label>
+      <label><span>Leave off first</span><input id="s-numSkip" data-s type="number" min="0"></label>
+    </div>
+  </div></details>
+  <details><summary>Header and footer</summary><div>
+    <label><span>Header text</span><input id="s-head" data-s></label>
+    <label><span>Header position</span><select id="s-headPos" data-s><option value="tl">Left</option><option value="tc">Centre</option><option value="tr">Right</option></select></label>
+    <label><span>Footer text</span><input id="s-foot" data-s></label>
+    <label><span>Footer position</span><select id="s-footPos" data-s><option value="bl">Left</option><option value="bc">Centre</option><option value="br">Right</option></select></label>
+    <label><span>Text size</span><input id="s-fsize" data-s type="number" min="6" max="24"></label>
+    <p class="hint">If you keep each page's own size, this text is printed over the page. Pick a paper size to give it its own space.</p>
+  </div></details>
+  <details><summary>Bookmarks and images</summary><div>
+    <label class="check"><input id="s-marks" data-s type="checkbox"><span>Add a bookmark for each file and title page</span></label>
+    <label><span>Image quality</span><select id="s-img" data-s><option value="full">Original</option><option value="small">Smaller file</option></select></label>
+    <p class="hint">Smaller file reduces images you add to 2000 pixels on the long side. It does not change images inside PDFs.</p>
+  </div></details>
+</aside>
+
+<dialog id="dText"><form method="dialog"><h2>Title page</h2>
+  <label><span>Title</span><textarea id="tTitle" rows="2"></textarea></label>
+  <label><span>Text below the title</span><textarea id="tSub" rows="4"></textarea></label>
+  <div class="row"><label><span>Title size</span><input id="tSize" type="number" min="8" max="120"></label>
+  <label><span>Align</span><select id="tAlign"><option value="c">Centre</option><option value="l">Left</option></select></label>
+  <label><span>Position</span><select id="tPos"><option value="m">Middle</option><option value="t">Top</option></select></label></div>
+  <div class="actions"><button value="" formnovalidate>Cancel</button><button value="ok" class="primary">Save title page</button></div></form></dialog>
+
+<dialog id="dTitle"><form method="dialog"><h2>Titles for selected pages</h2>
+  <label><span>Heading printed at the top of the page</span><input id="hHead"></label>
+  <label><span>Bookmark name</span><input id="hMark" placeholder="Jump-to name in the PDF viewer's sidebar"></label>
+  <p class="hint" id="hHint"></p>
+  <div class="actions"><button value="" formnovalidate>Cancel</button><button value="ok" class="primary">Apply titles</button></div></form></dialog>
+
+<dialog id="dPass"><form method="dialog"><h2>Password needed</h2>
+  <p id="pMsg" style="margin:0"></p>
+  <label><span>Password</span><input id="pIn" type="password" autocomplete="off"></label>
+  <div class="actions"><button value="" formnovalidate>Skip this file</button><button value="ok" class="primary">Open file</button></div></form></dialog>
+
+<dialog id="dCrop"><form method="dialog"><h2 id="cTitle">Crop page</h2>
+  <div id="cropWrap"><canvas></canvas><div id="cropBox"></div></div>
+  <div class="row"><label><span>Trim left %</span><input id="cL" type="number" min="0" max="95" step="any"></label><label><span>Trim top %</span><input id="cT" type="number" min="0" max="95" step="any"></label>
+  <label><span>Trim right %</span><input id="cR" type="number" min="0" max="95" step="any"></label><label><span>Trim bottom %</span><input id="cB" type="number" min="0" max="95" step="any"></label></div>
+  <p class="hint">Cropping a PDF page hides the trimmed area but does not erase it from the file. Cropped images are really cut.</p>
+  <div class="actions"><button type="button" id="cReset" class="left">Use whole page</button><button value="" formnovalidate>Cancel</button><button value="ok" class="primary">Apply crop</button></div></form></dialog>
+
+<dialog id="dPreview"><div class="actions"><h2>Preview</h2><button id="pvClose">Close</button><button id="pvSave" class="primary">Save PDF</button></div><iframe title="Preview of the combined PDF"></iframe></dialog>
+<div id="busy" hidden><p id="busyMsg" role="status"></p></div>
+
+<script>/*@PDFLIB@*/</script>
+<script type="module">/*@PDFJS@*/</script>
+<script type="text/plain" id="worker">/*@WORKER@*/</script>
+<script type="module">
+/*@APP@*/
+</script>
+</body>
+</html>

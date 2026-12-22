@@ -1,0 +1,6 @@
+# Never commit personal documents
+*.pdf
+*.pdfcombine
+
+__pycache__/
+desktop.ini

@@ -2,7 +2,9 @@
 
 Combine, reorder and edit PDFs and images in your browser. It is a single HTML file: nothing to install, works offline, and your files never leave your device.
 
-## Use it
+**[Open PDF Combiner](https://d4wgs.github.io/pdf-combiner/)**
+
+## Use it offline
 
 1. Click **Code > Download ZIP** above and unzip it.
 2. Open `PDF Combiner.html` in an up-to-date browser such as Chrome or Edge.
